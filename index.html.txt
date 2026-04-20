@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Survival: Lautan Berbahaya</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000b1a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(180deg, #002d4d 0%, #000811 100%);
+        }
+        #ui {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            color: #fff;
+            pointer-events: none;
+            z-index: 5;
+        }
+        .bar-container {
+            width: 200px;
+            height: 12px;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid #555;
+            margin-top: 5px;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #energy-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ff6600);
+            transition: width 0.2s ease;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #ff3333;
+            text-align: center;
+            z-index: 10;
+        }
+        h1 { font-size: 2.5rem; margin: 0; text-shadow: 0 0 20px #ff0000; letter-spacing: 3px; }
+        p { color: #ccc; margin: 10px 0 20px; max-width: 80%; }
+        .btn {
+            background: #990000;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: transform 0.2s, background 0.2s;
+        }
+        .btn:active { transform: scale(0.95); }
+        .btn:hover { background: #cc0000; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="dist">Jarak ke Daratan: 1000m</div>
+    <div class="bar-container">
+        <div id="energy-fill"></div>
+    </div>
+    <div style="font-size: 0.8rem; color: #aaa; margin-top:2px;">ENERGI (Makan Ikan Kecil!)</div>
+</div>
+
+<div id="overlay">
+    <h1 id="msg-title">LAUTAN BERBAHAYA</h1>
+    <p id="msg-desc">Berenanglah ke arah daratan di sisi kanan layar. Hindari Hiu pemangsa dan makan ikan kecil untuk energi.</p>
+    <button class="btn" onclick="startGame()">MULAI BERENANG</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const energyFill = document.getElementById('energy-fill');
+const distText = document.getElementById('dist');
+const overlay = document.getElementById('overlay');
+const msgTitle = document.getElementById('msg-title');
+const msgDesc = document.getElementById('msg-desc');
+
+let gameActive = false;
+let distance = 1000;
+let energy = 100;
+let frameCount = 0;
+let entities = [];
+let particles = [];
+
+const player = {
+    x: 100,
+    y: window.innerHeight / 2,
+    radius: 20,
+    speed: 5,
+    targetX: 100,
+    targetY: window.innerHeight / 2,
+    isMoving: false
+};
+
+function setupCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', setupCanvas);
+setupCanvas();
+
+const keys = {};
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+canvas.addEventListener('touchstart', handleInput, {passive: false});
+canvas.addEventListener('touchmove', handleInput, {passive: false});
+canvas.addEventListener('touchend', () => player.isMoving = false);
+
+function handleInput(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    player.targetX = touch.clientX;
+    player.targetY = touch.clientY;
+    player.isMoving = true;
+}
+
+function spawnEntity() {
+    if (Math.random() < 0.03) {
+        entities.push({
+            type: 'food',
+            x: canvas.width + 50,
+            y: Math.random() * canvas.height,
+            size: 8,
+            speed: 2 + Math.random() * 2,
+            color: '#88ccff'
+        });
+    }
+    
+    const sharkChance = 0.01 + (1 - distance/1000) * 0.02;
+    if (Math.random() < sharkChance) {
+        entities.push({
+            type: 'shark',
+            x: canvas.width + 200,
+            y: Math.random() * canvas.height,
+            w: 120,
+            h: 50,
+            speed: 4 + Math.random() * 3
+        });
+    }
+}
+
+function createBlood(x, y) {
+    for (let i = 0; i < 20; i++) {
+        particles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.5) * 6,
+            life: 1.0,
+            color: '#880000'
+        });
+    }
+}
+
+function drawPlayer(x, y) {
+    const swimCycle = Math.sin(frameCount * 0.15);
+    ctx.save();
+    ctx.translate(x, y);
+    
+    // Tangan (Kulit)
+    ctx.strokeStyle = '#e0ac69';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(5, -5);
+    ctx.lineTo(20, -15 + (swimCycle * 10));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(5, 5);
+    ctx.lineTo(20, 15 - (swimCycle * 10));
+    ctx.stroke();
+
+    // Badan (Baju Renang & Kulit)
+    ctx.fillStyle = '#111'; // Celana
+    ctx.fillRect(-20, -8, 25, 16);
+    ctx.fillStyle = '#e0ac69'; // Tubuh
+    ctx.fillRect(-10, -8, 30, 16);
+    
+    // Kepala
+    ctx.beginPath();
+    ctx.arc(22, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Kaki
+    ctx.strokeStyle = '#e0ac69';
+    ctx.beginPath();
+    ctx.moveTo(-20, -4);
+    ctx.lineTo(-40, -10 + (swimCycle * 8));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-20, 4);
+    ctx.lineTo(-40, 10 - (swimCycle * 8));
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawShark(s) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    
+    // Badan Hiu (Gradasi Abu-abu Gelap)
+    const grd = ctx.createLinearGradient(0, -s.h/2, 0, s.h/2);
+    grd.addColorStop(0, '#444');
+    grd.addColorStop(1, '#222');
+    ctx.fillStyle = grd;
+    
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s.w/2, s.h/2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Sirip Atas (Menghadap Belakang karena Hiu ke Kiri)
+    ctx.beginPath();
+    ctx.moveTo(-5, -s.h/2 + 2);
+    ctx.lineTo(15, -s.h/2 - 25);
+    ctx.lineTo(25, -s.h/2 + 2);
+    ctx.fill();
+    
+    // Ekor (Di kanan karena Hiu ke Kiri)
+    ctx.beginPath();
+    ctx.moveTo(s.w/2 - 10, 0);
+    ctx.lineTo(s.w/2 + 30, -30);
+    ctx.lineTo(s.w/2 + 15, 0);
+    ctx.lineTo(s.w/2 + 30, 30);
+    ctx.closePath();
+    ctx.fill();
+    
+    // Mata Merah (Di depan/kiri)
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.arc(-s.w/2 + 25, -8, 3, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Mulut/Gigi (Simpel & Menyeramkan)
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-s.w/2 + 10, 5);
+    ctx.lineTo(-s.w/2 + 25, 12);
+    ctx.stroke();
+    
+    // Insang
+    ctx.strokeStyle = '#111';
+    for(let i=0; i<3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-s.w/2 + 45 + (i*6), -10);
+        ctx.lineTo(-s.w/2 + 45 + (i*6), 10);
+        ctx.stroke();
+    }
+    
+    ctx.restore();
+}
+
+function drawFood(f) {
+    ctx.fillStyle = f.color;
+    ctx.beginPath();
+    ctx.ellipse(f.x, f.y, f.size, f.size/2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(f.x + f.size - 2, f.y);
+    ctx.lineTo(f.x + f.size + 5, f.y - 4);
+    ctx.lineTo(f.x + f.size + 5, f.y + 4);
+    ctx.fill();
+}
+
+function update() {
+    if (!gameActive) return;
+
+    frameCount++;
+    
+    if (player.isMoving) {
+        const dx = player.targetX - player.x;
+        const dy = player.targetY - player.y;
+        const angle = Math.atan2(dy, dx);
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist > 5) {
+            player.x += Math.cos(angle) * player.speed;
+            player.y += Math.sin(angle) * player.speed;
+        }
+    } else {
+        if (keys['ArrowUp'] || keys['KeyW']) player.y -= player.speed;
+        if (keys['ArrowDown'] || keys['KeyS']) player.y += player.speed;
+        if (keys['ArrowLeft'] || keys['KeyA']) player.x -= player.speed;
+        if (keys['ArrowRight'] || keys['KeyD']) player.x += player.speed;
+    }
+
+    player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+    player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+
+    energy -= 0.08;
+    distance -= 0.4;
+    energyFill.style.width = Math.max(0, energy) + '%';
+    distText.innerText = `Jarak ke Daratan: ${Math.max(0, Math.floor(distance))}m`;
+
+    if (energy <= 0) gameOver("MATI KELAPARAN", "Kamu kehabisan tenaga...");
+    if (distance <= 0) gameOver("BERHASIL!", "Kamu selamat sampai ke pantai!", true);
+
+    for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.x -= e.speed;
+
+        const dx = player.x - e.x;
+        const dy = player.y - e.y;
+        
+        if (e.type === 'food') {
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < player.radius + e.size) {
+                energy = Math.min(100, energy + 15);
+                entities.splice(i, 1);
+            }
+        } else if (e.type === 'shark') {
+            if (Math.abs(dx) < 50 && Math.abs(dy) < 20) {
+                createBlood(player.x, player.y);
+                gameOver("DIMAKAN HIU", "Predator laut telah menemukanmu...");
+            }
+        }
+
+        if (e.x < -300) entities.splice(i, 1);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.02;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    spawnEntity();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (frameCount % 15 === 0) {
+        particles.push({
+            x: Math.random() * canvas.width,
+            y: canvas.height + 20,
+            vx: (Math.random() - 0.5) * 1,
+            vy: -Math.random() * 2 - 1,
+            life: 0.6,
+            color: 'rgba(255,255,255,0.05)'
+        });
+    }
+
+    if (distance < 250) {
+        const landWidth = (250 - distance) * 2;
+        ctx.fillStyle = '#d2b48c'; 
+        ctx.fillRect(canvas.width - landWidth, 0, landWidth, canvas.height);
+        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width - landWidth, 0);
+        ctx.lineTo(canvas.width - landWidth, canvas.height);
+        ctx.stroke();
+    }
+
+    entities.forEach(e => {
+        if (e.type === 'food') drawFood(e);
+        else drawShark(e);
+    });
+
+    particles.forEach(p => {
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.color === '#880000' ? 4 : 2, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.globalAlpha = 1.0;
+
+    drawPlayer(player.x, player.y);
+
+    update();
+    if (gameActive) requestAnimationFrame(draw);
+}
+
+function startGame() {
+    overlay.style.display = 'none';
+    gameActive = true;
+    energy = 100;
+    distance = 1000;
+    entities = [];
+    particles = [];
+    player.x = 100;
+    player.y = canvas.height / 2;
+    player.targetX = 100;
+    player.targetY = canvas.height / 2;
+    player.isMoving = false;
+    requestAnimationFrame(draw);
+}
+
+function gameOver(title, desc, win = false) {
+    gameActive = false;
+    overlay.style.display = 'flex';
+    msgTitle.innerText = title;
+    msgTitle.style.color = win ? '#00ff00' : '#ff3333';
+    msgDesc.innerText = desc;
+    document.querySelector('.btn').innerText = "MAIN LAGI";
+}
+</script>
+</body>
+</html>
